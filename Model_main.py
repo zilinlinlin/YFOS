@@ -1,28 +1,18 @@
-
-import time
-
+"""Start the Model and answer requests from the Controller."""
 from Controller.Model_API import Model_API
+from Model.Model import Model
 
 
 def main():
-    model = Model_API()
-
+    model = Model()
+    model_api = Model_API()
+    print("Model connected to Controller. Waiting for requests...")
     try:
-        print("Model connected to Controller.")
-
-        time.sleep(2)
-
-        print("Sending test message...")
-        model.send_request("Hello from Model!")
-
-        while True:
-            time.sleep(0.1)
-
+        model_api.serve(model.handle_request)
     except KeyboardInterrupt:
         print("\nShutting down Model...")
-
     finally:
-        model.close()
+        model_api.close()
         print("Model stopped.")
 
 

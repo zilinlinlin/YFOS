@@ -1,47 +1,40 @@
+"""Run the whole app in one go: Controller, Model and View (GUI).
+
+Each part still talks to the others only through the sockets.
+"""
+import sys
 import threading
-import time
+
+from PyQt6.QtWidgets import QApplication
 
 from Controller.Controller import Controller
 from Controller.Model_API import Model_API
 from Controller.View_API import View_API
+from Model.Model import Model
+from View.main_window import MainWindow
+from View.view_client import ControllerClient
+
 
 def main():
-
-    # Create Controller
     controller = Controller()
+    threading.Thread(target=controller.start, daemon=True).start()
 
-    # Start Controller in a separate thread
-    controller_thread = threading.Thread(
-        target=controller.start,
-        daemon=True
-    )
-    controller_thread.start()
+    view_api = View_API()
 
-    time.sleep(1)
+    model_api = Model_API()
+    threading.Thread(target=model_api.serve, args=(Model().handle_request,),
+                     daemon=True).start()
 
-    # Connect View first (Controller accepts View first)
-    view = View_API()
+    app = QApplication(sys.argv)
+    window = MainWindow(ControllerClient(view_api))
+    window.show()
+    code = app.exec()
 
-    time.sleep(1)
-
-    # Connect Model
-    model = Model_API()
-
-    time.sleep(1)
-
-    # Send test message
-    print("Model: Sending test message...")
-    model.send_request("Hello from Model!")
-
-    time.sleep(1)
-
-    model.close()
-    view.close()
+    view_api.close()
+    model_api.close()
     controller.close()
+    sys.exit(code)
 
-    controller_thread.join(timeout=2)
-
-    print("Application terminated.")
 
 if __name__ == "__main__":
     main()

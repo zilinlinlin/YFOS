@@ -59,8 +59,8 @@ class MainWindow(QMainWindow):
 
     def wrap_login(self, login_window):
         """Login form centred on the page, with the demo accounts listed below it."""
-        hint_lines = ["Demo accounts (until the Controller is connected):"]
-        hint_lines += [f"   {user} / {password}   ({role})" for user, password, role in DEMO_LOGINS]
+        hint_lines = ["Sample accounts:"]
+        hint_lines += [f"   {user} / {password}   ({role})" for user, password, role in getattr(self.client, "LOGINS", DEMO_LOGINS)]
         hint = QLabel("\n".join(hint_lines))
         hint.setStyleSheet("color: grey;")
 

@@ -400,3 +400,80 @@ class DemoClient:
         if "bruh" in text or "huh":
             return "BE POLITE!! (Bot got ragebaited, QUITTING...)"
         return fallback
+
+
+# Logins for the real Model's sample data (shown on the login page).
+MODEL_LOGINS = [
+    ("admin1", "AdminPass123", "Admin"),
+    ("director1", "DirectorPass123", "CityDirector (London)"),
+    ("manager1", "ManagerPass123", "Manager"),
+    ("CUST001", "CustomerPass123", "Customer"),
+]
+
+
+class ControllerClient:
+    """Same methods as DemoClient, but every call goes through View_API to the
+    Controller and on to the Model. The chatbot still uses DemoClient's replies.
+    """
+
+    LOGINS = MODEL_LOGINS
+
+    def __init__(self, view_api):
+        self.api = view_api
+        self._chat = DemoClient()
+
+    def _call(self, action, **args):
+        reply = self.api.send_request(action, **args)
+        if not reply.get("ok"):
+            raise RuntimeError(reply.get("error", "Request failed"))
+        return reply["result"]
+
+    def authenticate(self, username, password):
+        return self._call("authenticate", username=username, password=password)
+
+    def logout(self):
+        self._call("logout")
+
+    def get_customers(self):
+        return self._call("get_customers")
+
+    def can_edit_customer(self, customer):
+        # The Model adds "can_edit" to each customer it sends (and re-checks on save)
+        return bool(customer.get("can_edit"))
+
+    def update_customer(self, customer_id, new_details):
+        success, message = self._call("update_customer", customer_id=customer_id,
+                                      details=new_details)
+        return success, message
+
+    def get_transactions(self):
+        return self._call("get_transactions")
+
+    def get_invoices_for_customer(self, customer_id):
+        return self._call("get_invoices_for_customer", customer_id=customer_id)
+
+    def get_statistics(self):
+        return self._call("get_statistics")
+
+    def list_users(self):
+        return self._call("list_users")
+
+    def get_predictions(self):
+        return self._call("get_predictions")
+
+    def apply_monthly_interest(self, rate_percent):
+        success, message, changes = self._call("apply_monthly_interest",
+                                               rate_percent=rate_percent)
+        return success, message, changes
+
+    def generate_fake_customers(self, count, transactions_each):
+        success, message = self._call("generate_fake_customers", count=count,
+                                      transactions_each=transactions_each)
+        return success, message
+
+    def generate_fake_transactions(self, count):
+        success, message = self._call("generate_fake_transactions", count=count)
+        return success, message
+
+    def send_chat_message(self, message):
+        return self._chat.send_chat_message(message)

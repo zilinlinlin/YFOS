@@ -9,6 +9,10 @@ class Customer:
         self.__password = password
 
     @property
+    def customer_id(self):
+        return self.__customer_id
+
+    @property
     def name(self):
         return self.__name
 

@@ -1,3 +1,4 @@
+import random
 import secrets
 
 import pandas as pd
@@ -9,7 +10,16 @@ from .User import User
 
 
 class Model:
-    """Owns application data and supplies records to the view layer."""
+    """Owns application data and the business logic, and answers View requests.
+
+    Requests arrive through Model_API as {"action": ..., "args": {...}} and are
+    answered by handle_request(). Results are plain lists/dicts so they can be
+    sent as JSON.
+
+    NOTE: the role checks (who may see/edit what) live here for now because the
+    Controller only relays bytes. The spec puts them in the Controller, so they
+    can move there once the Controller reads the requests.
+    """
 
     MAX_CARDS_PER_CUSTOMER = 3
 
@@ -23,91 +33,70 @@ class Model:
     ]
     USER_COLUMNS = ["username", "password", "role"]
 
+    TRANSACTION_TYPES = ["Shopping", "Transfer", "Withdrawal", "Deposit"]
+    FIRST_NAMES = ["Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Jamie",
+                   "Avery", "Cameron", "Quinn", "Drew", "Robin", "Skyler", "Reese", "Charlie"]
+    SURNAMES = ["Smith", "Jones", "Brown", "Taylor", "Wilson", "Davies", "Evans",
+                "Thomas", "Roberts", "Walker", "Wright", "Thompson", "White", "Hall", "Green"]
+    CITIES = ["London", "Manchester", "Birmingham", "Leeds"]
+
     def __init__(self, create_sample_data=True):
         self._customers = []
         self._cards = []
         self._invoices = []
         self._users = []
-
-        # DataFrames are convenient for the table windows in the view layer.
-        self.customer_df = pd.DataFrame(columns=self.CUSTOMER_COLUMNS)
-        self.cards_df = pd.DataFrame(columns=self.CARD_COLUMNS)
-        self.invoice_df = pd.DataFrame(columns=self.INVOICE_COLUMNS)
-        self.users_df = pd.DataFrame(columns=self.USER_COLUMNS)
+        self.current_user = None  # the User (or customer login) making requests
+        self.rng = random.Random(42)
 
         if create_sample_data:
             self._create_sample_data()
 
+    # ================= sample data =================
+
     def _create_sample_data(self):
-        first_names = [
-            "Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Jamie",
-            "Avery", "Cameron", "Quinn", "Drew", "Robin", "Skyler", "Reese", "Charlie"
-        ]
-        surnames = [
-            "Smith", "Jones", "Brown", "Taylor", "Wilson", "Davies", "Evans",
-            "Thomas", "Roberts", "Walker", "Wright", "Thompson", "White", "Hall", "Green"
-        ]
-        cities = [
-            "London", "Manchester", "Birmingham", "Leeds", "Bristol", "Liverpool",
-            "Oxford", "York", "Cardiff", "Glasgow", "Edinburgh", "Bath", "Cambridge",
-            "Newcastle", "Sheffield"
-        ]
-
-        customer_rows = []
+        # 15 customers, one debit card each, 10 invoices per customer
         for index in range(15):
-            customer_id = f"CUST{index + 1:03d}"
-            name = first_names[index]
-            surname = surnames[index]
-            city = cities[index]
-            email = f"customer{index + 1}@example.com"
-            phone = f"07{index + 1:09d}"
-            password = "CustomerPass123"
+            customer = self._add_customer(self.FIRST_NAMES[index], self.SURNAMES[index],
+                                          self.CITIES[index % len(self.CITIES)])
+            card_id = self._card_ids_of(customer.customer_id)[0]
+            for _ in range(10):
+                self._add_invoice(card_id)
 
-            customer = Customer(customer_id, name, surname, city, email, phone, password)
-            self._customers.append(customer)
-            customer_rows.append({
-                "customer_id": customer_id,
-                "name": name,
-                "surname": surname,
-                "city": city,
-                "email": email,
-                "phone": phone,
-                "password": password,
-            })
-
-        self.customer_df = pd.DataFrame(customer_rows, columns=self.CUSTOMER_COLUMNS)
-
-        # Seed one debit card per customer, then create ten invoices per customer.
-        for index, customer_row in self.customer_df.iterrows():
-            customer_id = customer_row["customer_id"]
-            card_id = self._generate_card_id()
-            card = Card(card_id, customer_id, "Debit")
-            self._cards.append(card)
-            self.cards_df.loc[len(self.cards_df)] = [card_id, customer_id, "Debit"]
-
-            for invoice_index in range(10):
-                amount = float(25 + invoice_index * 5)
-                transaction_id = f"INV{index + 1:03d}-{invoice_index + 1:02d}"
-                invoice = Invoice(
-                    transaction_id, card_id, amount, amount,
-                    "Purchase", False
-                )
-                self._invoices.append(invoice)
-                self.invoice_df.loc[len(self.invoice_df)] = [
-                    transaction_id, card_id, amount, amount, "Purchase", False
-                ]
-
-        # Five staff accounts; customers are represented by Customer records.
-        staff = [
-            ("admin1", "AdminPass123", "Admin"),
-            ("director1", "DirectorPass123", "CityDirector"),
-            ("manager1", "ManagerPass123", "Manager"),
-            ("manager2", "ManagerPass456", "Manager"),
-            ("manager3", "ManagerPass789", "Manager"),
+        # Five staff accounts; customers log in with their customer ID.
+        self._users = [
+            User("admin1", "AdminPass123", "Admin"),
+            User("director1", "DirectorPass123", "CityDirector", city="London"),
+            User("manager1", "ManagerPass123", "Manager",
+                 assigned_customers=["CUST001", "CUST002", "CUST003"]),
+            User("manager2", "ManagerPass456", "Manager",
+                 assigned_customers=["CUST004", "CUST005"]),
+            User("manager3", "ManagerPass789", "Manager", assigned_customers=["CUST006"]),
         ]
-        for username, password, role in staff:
-            self._users.append(User(username, password, role))
-            self.users_df.loc[len(self.users_df)] = [username, password, role]
+
+    def _add_customer(self, name, surname, city):
+        number = len(self._customers) + 1
+        customer = Customer(f"CUST{number:03d}", name, surname, city,
+                            f"customer{number}@example.com", f"07{number:09d}",
+                            "CustomerPass123")
+        self._customers.append(customer)
+        self.create_card(customer.customer_id, "Debit")
+        return customer
+
+    def _add_invoice(self, card_id, transaction_type=None, amount=None, amount_paid=None,
+                     fraud_flag=None):
+        """Adds one invoice; anything not given is random."""
+        if amount is None:
+            amount = round(self.rng.uniform(5, 500), 2)
+        if amount_paid is None:
+            # unpaid, half paid, paid or overpaid -> a mix of +/- balances
+            amount_paid = round(amount * self.rng.choice([0, 0.5, 1, 1, 1.5, 2]), 2)
+        if fraud_flag is None:
+            fraud_flag = self.rng.random() < 0.05
+        invoice = Invoice(f"INV{len(self._invoices) + 1:05d}", card_id, amount, amount_paid,
+                          transaction_type or self.rng.choice(self.TRANSACTION_TYPES),
+                          fraud_flag)
+        self._invoices.append(invoice)
+        return invoice
 
     @staticmethod
     def _generate_card_id():
@@ -121,37 +110,89 @@ class Model:
             raise TypeError("card_type must be a string")
         if card_type not in {"Credit", "Debit"}:
             raise ValueError("card_type must be 'Credit' or 'Debit'")
-        if customer_id not in self.customer_df["customer_id"].values:
+        if self._find_customer(customer_id) is None:
             raise ValueError(f"Unknown customer_id: {customer_id}")
-
-        customer_card_count = int((self.cards_df["customer_id"] == customer_id).sum())
-        if customer_card_count >= self.MAX_CARDS_PER_CUSTOMER:
+        if len(self._card_ids_of(customer_id)) >= self.MAX_CARDS_PER_CUSTOMER:
             return "failed"
 
+        existing_ids = {card.card_id for card in self._cards}
         card_id = self._generate_card_id()
-        existing_ids = set(self.cards_df["card_id"].astype(str))
         while card_id in existing_ids:
             card_id = self._generate_card_id()
 
-        card = Card(card_id, customer_id, card_type)
-        self._cards.append(card)
-        self.cards_df.loc[len(self.cards_df)] = [card_id, customer_id, card_type]
+        self._cards.append(Card(card_id, customer_id, card_type))
         return card_id
 
-    # DataFrame accessors for the view's table windows.
+    # ================= plain-dict helpers =================
+
+    @staticmethod
+    def _customer_dict(c):
+        return {"customer_id": c.customer_id, "name": c.name, "surname": c.surname,
+                "city": c.city, "email": c.email, "phone": c.phone, "password": c.password}
+
+    @staticmethod
+    def _invoice_dict(i):
+        return {"transaction_id": i.transaction_id, "card_id": i.card_id,
+                "amount": float(i.amount), "amount_paid": float(i.amount_paid),
+                "transaction_type": i.transaction_type, "fraud_flag": bool(i.fraud_flag)}
+
+    def _find_customer(self, customer_id):
+        for customer in self._customers:
+            if customer.customer_id == customer_id:
+                return customer
+        return None
+
+    def _card_ids_of(self, customer_id):
+        return [card.card_id for card in self._cards if card.customer_id == customer_id]
+
+    def _customer_of_card(self, card_id):
+        for card in self._cards:
+            if card.card_id == card_id:
+                return self._find_customer(card.customer_id)
+        return None
+
+    def _invoices_of(self, customer_id):
+        card_ids = set(self._card_ids_of(customer_id))
+        return [i for i in self._invoices if i.card_id in card_ids]
+
+    def balance_of(self, customer_id):
+        """Balance = amount paid - amount owed, over all the customer's invoices."""
+        return round(sum(i.amount_paid - i.amount for i in self._invoices_of(customer_id)), 2)
+
+    # ================= DataFrame / object accessors (kept from before) =================
+
+    @property
+    def customer_df(self):
+        return pd.DataFrame([self._customer_dict(c) for c in self._customers],
+                            columns=self.CUSTOMER_COLUMNS)
+
+    @property
+    def cards_df(self):
+        return pd.DataFrame([[c.card_id, c.customer_id, c.card_type] for c in self._cards],
+                            columns=self.CARD_COLUMNS)
+
+    @property
+    def invoice_df(self):
+        return pd.DataFrame([self._invoice_dict(i) for i in self._invoices],
+                            columns=self.INVOICE_COLUMNS)
+
+    @property
+    def users_df(self):
+        return pd.DataFrame([[u.username, u.password, u.role] for u in self._users],
+                            columns=self.USER_COLUMNS)
+
     def get_customers_df(self):
-        return self.customer_df.copy()
+        return self.customer_df
 
     def get_cards_df(self):
-        return self.cards_df.copy()
+        return self.cards_df
 
     def get_invoices_df(self):
-        return self.invoice_df.copy()
+        return self.invoice_df
 
     def get_users_df(self):
-        return self.users_df.copy()
+        return self.users_df
 
-    # Object accessors for code that needs the domain objects.
     def get_customers(self):
         return self._customers.copy()
 
@@ -165,14 +206,217 @@ class Model:
         return self._users.copy()
 
     def get_customer_by_id(self, customer_id):
-        matches = self.customer_df[self.customer_df["customer_id"] == customer_id]
-        if matches.empty:
-            return None
-        index = matches.index[0]
-        return self._customers[index]
+        return self._find_customer(customer_id)
 
     def get_invoices_for_customer(self, customer_id):
-        card_ids = self.cards_df.loc[
-            self.cards_df["customer_id"] == customer_id, "card_id"
-        ]
-        return self.invoice_df[self.invoice_df["card_id"].isin(card_ids)].copy()
+        card_ids = self._card_ids_of(customer_id)
+        df = self.invoice_df
+        return df[df["card_id"].isin(card_ids)].copy()
+
+    # ================= login and permissions =================
+
+    def authenticate(self, username, password):
+        """Returns the role, or None if the details are wrong."""
+        for user in self._users:
+            if user.username == username and user.password == password:
+                self.current_user = user
+                return user.role
+        customer = self._find_customer(username)
+        if customer is not None and customer.password == password:
+            self.current_user = User(username, password, "Customer")
+            return "Customer"
+        self.current_user = None
+        return None
+
+    def logout(self):
+        self.current_user = None
+        return True
+
+    def _role(self):
+        return self.current_user.role if self.current_user else None
+
+    def _can_view(self, customer):
+        role = self._role()
+        if role in ("Admin", "Manager"):
+            return True
+        if role == "CityDirector":
+            return customer.city == self.current_user.city
+        if role == "Customer":
+            return customer.customer_id == self.current_user.username
+        return False
+
+    def _can_edit(self, customer):
+        role = self._role()
+        if role == "Admin":
+            return True
+        if role == "CityDirector":
+            return customer.city == self.current_user.city
+        if role == "Manager":
+            return customer.customer_id in self.current_user.assigned_customers
+        return False
+
+    def _visible_customers(self):
+        return [c for c in self._customers if self._can_view(c)]
+
+    def _visible_invoices(self):
+        card_ids = {card_id for c in self._visible_customers()
+                    for card_id in self._card_ids_of(c.customer_id)}
+        return [i for i in self._invoices if i.card_id in card_ids]
+
+    # ================= requests from the View =================
+
+    def customer_records(self):
+        records = []
+        for customer in self._visible_customers():
+            row = self._customer_dict(customer)
+            row["balance"] = self.balance_of(customer.customer_id)
+            row["can_edit"] = self._can_edit(customer)
+            records.append(row)
+        return records
+
+    def transaction_records(self):
+        return [self._invoice_dict(i) for i in self._visible_invoices()]
+
+    def customer_transaction_records(self, customer_id):
+        customer = self._find_customer(customer_id)
+        if customer is None or not self._can_view(customer):
+            return []
+        return [self._invoice_dict(i) for i in self._invoices_of(customer_id)]
+
+    def user_records(self):
+        if self._role() != "Admin":
+            return []
+        return [{"username": u.username, "role": u.role} for u in self._users]
+
+    def update_customer(self, customer_id, details):
+        customer = self._find_customer(customer_id)
+        if customer is None:
+            return [False, "Customer not found."]
+        if not self._can_edit(customer):
+            return [False, "You do not have permission to edit this customer."]
+        if "@" not in details.get("email", customer.email):
+            return [False, "Please enter a valid email address."]
+        for key in ("name", "surname", "city", "email", "phone", "password"):
+            if key in details:
+                setattr(customer, key, details[key])  # customer_id is never changed
+        return [True, "Customer updated."]
+
+    def statistics(self):
+        per_city, balance_per_city, by_type = {}, {}, {}
+        for invoice in self._visible_invoices():
+            city = self._customer_of_card(invoice.card_id).city
+            per_city[city] = per_city.get(city, 0) + 1
+            balance_per_city[city] = round(
+                balance_per_city.get(city, 0) + invoice.amount_paid - invoice.amount, 2)
+            by_type[invoice.transaction_type] = by_type.get(invoice.transaction_type, 0) + 1
+        return {"transactions_per_city": per_city, "balance_per_city": balance_per_city,
+                "transactions_by_type": by_type}
+
+    def apply_monthly_interest(self, rate_percent):
+        """Adds an "Interest" invoice to every customer with a negative balance."""
+        if self._role() != "Admin":
+            return [False, "Only an Admin can apply interest.", []]
+        if rate_percent <= 0:
+            return [False, "The interest rate must be more than 0%.", []]
+        changes = []
+        for customer in self._customers:
+            old_balance = self.balance_of(customer.customer_id)
+            if old_balance >= 0:
+                continue
+            interest = round(-old_balance * rate_percent / 100, 2)
+            self._add_invoice(self._card_ids_of(customer.customer_id)[0], "Interest",
+                              interest, 0, False)
+            changes.append({"customer_id": customer.customer_id,
+                            "name": f"{customer.name} {customer.surname}",
+                            "old_balance": old_balance, "interest": interest,
+                            "new_balance": self.balance_of(customer.customer_id)})
+        if not changes:
+            return [True, "No customers have a negative balance - nothing to do.", []]
+        return [True, f"Applied {rate_percent:g}% interest to {len(changes)} customers.", changes]
+
+    def generate_fake_customers(self, count, transactions_each):
+        if self._role() != "Admin":
+            return [False, "Only an Admin can generate fake data."]
+        if count < 1:
+            return [False, "Choose at least 1 customer."]
+        for _ in range(count):
+            customer = self._add_customer(self.rng.choice(self.FIRST_NAMES),
+                                          self.rng.choice(self.SURNAMES),
+                                          self.rng.choice(self.CITIES))
+            for _ in range(transactions_each):
+                self._add_invoice(self._card_ids_of(customer.customer_id)[0])
+        return [True, f"Added {count} customers with {transactions_each} transactions each."]
+
+    def generate_fake_transactions(self, count):
+        if self._role() != "Admin":
+            return [False, "Only an Admin can generate fake data."]
+        if count < 1:
+            return [False, "Choose at least 1 transaction."]
+        for _ in range(count):
+            self._add_invoice(self.rng.choice(self._cards).card_id)
+        return [True, f"Added {count} transactions to existing cards."]
+
+    def predictions(self):
+        """Placeholder rules - replace with trained models (same output shape)."""
+        customers = []
+        for customer in self._visible_customers():
+            history = [i for i in self._invoices_of(customer.customer_id)
+                       if i.transaction_type != "Interest"]
+            average = (sum(i.amount_paid - i.amount for i in history) / len(history)
+                       if history else 0)
+            balance = self.balance_of(customer.customer_id)
+            predicted = round(balance + average * 10, 2)
+            customers.append({"customer_id": customer.customer_id,
+                              "name": f"{customer.name} {customer.surname}",
+                              "city": customer.city, "balance": balance,
+                              "predicted_balance": predicted,
+                              "will_be_negative": predicted < 0})
+        transactions = []
+        for invoice in self._visible_invoices():
+            row = self._invoice_dict(invoice)
+            del row["amount_paid"]
+            row["fraud_probability"] = self._fraud_probability(invoice)
+            transactions.append(row)
+        return {"method": "Rules in Model.predictions() (placeholder for trained models)",
+                "customers": customers,
+                "negative_next_month": sum(c["will_be_negative"] for c in customers),
+                "transactions": transactions}
+
+    @staticmethod
+    def _fraud_probability(invoice):
+        if invoice.fraud_flag:
+            return 95.0
+        if invoice.transaction_type == "Interest":
+            return 0.0
+        risk = 3.0 + min(invoice.amount / 500, 1) * 30
+        if invoice.amount_paid == 0:
+            risk += 20
+        if invoice.transaction_type in ("Transfer", "Withdrawal"):
+            risk += 15
+        return round(min(risk, 99.0), 1)
+
+    # ================= request dispatcher (used by Model_API) =================
+
+    def handle_request(self, request):
+        """{"action": name, "args": {...}} -> {"ok": True, "result": ...} or an error."""
+        actions = {
+            "authenticate": self.authenticate,
+            "logout": self.logout,
+            "get_customers": self.customer_records,
+            "update_customer": self.update_customer,
+            "get_transactions": self.transaction_records,
+            "get_invoices_for_customer": self.customer_transaction_records,
+            "list_users": self.user_records,
+            "get_statistics": self.statistics,
+            "get_predictions": self.predictions,
+            "apply_monthly_interest": self.apply_monthly_interest,
+            "generate_fake_customers": self.generate_fake_customers,
+            "generate_fake_transactions": self.generate_fake_transactions,
+        }
+        action = request.get("action")
+        if action not in actions:
+            return {"ok": False, "error": f"Unknown action: {action}"}
+        try:
+            return {"ok": True, "result": actions[action](**request.get("args", {}))}
+        except Exception as error:
+            return {"ok": False, "error": f"{type(error).__name__}: {error}"}
