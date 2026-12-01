@@ -1,3 +1,4 @@
 # Python cache files - regenerated automatically, cause merge conflicts
 __pycache__/
 *.pyc
+*pdf
