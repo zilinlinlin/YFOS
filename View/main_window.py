@@ -23,11 +23,12 @@ from View.transaction_window import TransactionWindow
 from View.statistics_window import StatisticsWindow
 from View.user_window import UserWindow
 from View.chatbot_window import ChatbotWindow
+from View.admin_window import AdminWindow
 from View.view_client import DemoClient, DEMO_LOGINS
 
 # Which tabs each role sees (spec Part 3: "different menus shown for each role")
 TABS_FOR_ROLE = {
-    "Admin":        ["Customers", "Transactions", "Statistics", "Users", "Chatbot"],
+    "Admin":        ["Customers", "Transactions", "Statistics", "Users", "Admin Tools", "Chatbot"],
     "CityDirector": ["Customers", "Transactions", "Statistics", "Chatbot"],
     "Manager":      ["Customers", "Transactions", "Statistics", "Chatbot"],
     "Customer":     ["My Details", "My Transactions", "Chatbot"],
@@ -122,7 +123,22 @@ class MainWindow(QMainWindow):
             return UserWindow(None, client.list_users)
         if tab_name == "Chatbot":
             return ChatbotWindow(None, client.send_chat_message)
+        if tab_name == "Admin Tools":
+            admin = AdminWindow(client.apply_monthly_interest, client.generate_fake_customers,
+                                client.generate_fake_transactions)
+            admin.data_changed.connect(self.refresh_all_tabs)
+            return admin
         raise ValueError(f"Unknown tab: {tab_name}")
+
+    def refresh_all_tabs(self):
+        """Reload every tab after the data changes (e.g. interest applied)."""
+        # Each window names its reload method differently
+        for i in range(self.tabs.count()):
+            tab = self.tabs.widget(i)
+            for method in ("load_customers", "load_transactions", "refresh"):
+                if hasattr(tab, method):
+                    getattr(tab, method)()
+                    break
 
     def logout(self):
         self.client.logout()
