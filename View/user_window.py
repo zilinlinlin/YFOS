@@ -1,4 +1,7 @@
+import sys
+
 from PyQt6.QtWidgets import (
+    QApplication,
     QAbstractItemView,
     QHeaderView,
     QHBoxLayout,
@@ -63,3 +66,21 @@ class UserWindow(QWidget):
             self.table.setItem(row_index, 1, QTableWidgetItem(role))
 
         self.status.setText("" if rows else "No users to display.")
+
+
+if __name__ == "__main__":
+    def demo_users():
+        return [
+            {"username": "alex", "role": "Admin"},
+            {"username": "morgan", "role": "City Director"},
+            {"username": "casey", "role": "City Director"},
+            {"username": "jordan", "role": "Manager"},
+            {"username": "taylor", "role": "Manager"},
+        ]
+
+    app = QApplication(sys.argv)
+    window = UserWindow(None, demo_users)
+    window.setWindowTitle("CRM Banking System - Users (Demo)")
+    window.resize(560, 360)
+    window.show()
+    sys.exit(app.exec())
