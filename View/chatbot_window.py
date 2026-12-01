@@ -1,9 +1,11 @@
+import sys
 from queue import Empty, Queue
 from threading import Thread
 
 from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QTextCursor
 from PyQt6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -102,3 +104,20 @@ class ChatbotWindow(QWidget):
     def _append_message(self, speaker, message):
         self.transcript.appendPlainText(f"{speaker}: {message}\n")
         self.transcript.moveCursor(QTextCursor.MoveOperation.End)
+
+
+if __name__ == "__main__":
+    def demo_reply(message):
+        question = message.casefold()
+        if "balance" in question or "transaction" in question or "statistics" in question:
+            return "Open Statistics to see balances and transaction counts by city."
+        if "role" in question or "user" in question:
+            return "Open Users to see the username and role for each account."
+        return "This demo can help you find statistics or user roles. Try asking about balances."
+
+    app = QApplication(sys.argv)
+    window = ChatbotWindow(None, demo_reply)
+    window.setWindowTitle("CRM Banking System - Chatbot (Demo)")
+    window.resize(620, 420)
+    window.show()
+    sys.exit(app.exec())
