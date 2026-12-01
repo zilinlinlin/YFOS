@@ -113,6 +113,8 @@ if __name__ == "__main__":
             return "Open Statistics to see balances and transaction counts by city."
         if "role" in question or "user" in question:
             return "Open Users to see the username and role for each account."
+        if "hi" in question or "how are you" in question:
+            return "THE BOT GOT RAGEBAITED, PLS QUIT"
         return "This demo can help you find statistics or user roles. Try asking about balances."
 
     app = QApplication(sys.argv)
