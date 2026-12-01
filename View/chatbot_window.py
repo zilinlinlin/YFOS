@@ -108,13 +108,11 @@ class ChatbotWindow(QWidget):
 
 if __name__ == "__main__":
     if __package__:
-        from .view_client import DEMO_LOGINS, DemoClient
+        from .view_client import DemoClient
     else:
-        from view_client import DEMO_LOGINS, DemoClient
+        from view_client import DemoClient
 
     client = DemoClient()
-    username, password, _ = DEMO_LOGINS[0]
-    client.authenticate(username, password)
 
     app = QApplication(sys.argv)
     window = ChatbotWindow(None, client.send_chat_message)

@@ -305,16 +305,25 @@ class DemoClient:
     # ---------- chatbot ----------
 
     def send_chat_message(self, message):
-        """Very simple canned replies until a real chatbot exists."""
-        text = message.lower()
-        if "balance" in text:
-            total = sum(self.get_statistics()["balance_per_city"].values())
-            return f"The total balance across the customers you can see is £{total:,.2f}."
-        if "fraud" in text:
-            count = sum(1 for t in self.get_transactions() if t["fraud_flag"])
-            return f"There are {count} transactions flagged as fraud that you can see."
-        if "customer" in text:
-            return f"You can see {len(self.get_customers())} customers."
+        """Use demo data after login and the original replies in the preview."""
+        text = message.casefold()
+        if self.current_user is None:
+            if "balance" in text or "transaction" in text or "statistics" in text:
+                return "Open Statistics to see balances and transaction counts by city."
+            if "role" in text or "user" in text:
+                return "Open Users to see the username and role for each account."
+            fallback = "This bot can help you find statistics or user roles. Try asking about balances."
+        else:
+            if "balance" in text:
+                total = sum(self.get_statistics()["balance_per_city"].values())
+                return f"The total balance across the customers you can see is £{total:,.2f}."
+            if "fraud" in text:
+                count = sum(1 for t in self.get_transactions() if t["fraud_flag"])
+                return f"There are {count} transactions flagged as fraud that you can see."
+            if "customer" in text:
+                return f"You can see {len(self.get_customers())} customers."
+            fallback = "I'm a chatbot. Try asking about balance, fraud or customers."
+
         if "hi" in text or "how are you" in text:
             return "THE BOT GOT RAGEBAITED, PLS QUIT"
-        return "I'm a demo chatbot. Try asking about balance, fraud or customers."
+        return fallback
