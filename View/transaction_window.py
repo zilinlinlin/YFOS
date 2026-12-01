@@ -2,7 +2,7 @@ from PyQt6.QtWidgets import (
     QApplication, QWidget, QLabel, QLineEdit, QPushButton, QComboBox, QTableWidget,
     QTableWidgetItem, QAbstractItemView, QHeaderView, QVBoxLayout, QHBoxLayout
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSignalBlocker, Qt
 import sys
 
 # Columns shown in the table, in order: (key in the transaction dict, heading)
@@ -45,12 +45,20 @@ class TransactionWindow(QWidget):
       get_transactions() -> list of dicts with the keys in COLUMNS.
                             The Controller should only return the transactions
                             the logged-in user is allowed to see.
+
+    To enable the Customer filter, pass get_customers() and
+    get_invoices_for_customer(customer_id). The lookup can return a list
+    of invoice dictionaries or the Model's invoice DataFrame.
     """
 
-    def __init__(self, get_transactions):
+    def __init__(self, get_transactions, *, get_customers=None, get_invoices_for_customer=None):
         super().__init__()
         self.get_transactions = get_transactions
+        self.get_customers = get_customers
+        self.get_invoices_for_customer = get_invoices_for_customer
         self.transactions = []
+        self.customer_filter = None
+        self.load_error = ""
 
         self.setWindowTitle("CRM Banking System - Transactions")
         self.resize(950, 600)
@@ -110,6 +118,18 @@ class TransactionWindow(QWidget):
         bottom.addWidget(self.refresh_button)
 
         layout = QVBoxLayout()
+        if get_customers is not None and get_invoices_for_customer is not None:
+            self.customer_filter = QComboBox()
+            self.customer_filter.currentIndexChanged.connect(self.load_transactions)
+            customer_label = QLabel("&Customer")
+            customer_label.setBuddy(self.customer_filter)
+
+            customer_row = QHBoxLayout()
+            customer_row.addWidget(customer_label)
+            customer_row.addWidget(self.customer_filter)
+            customer_row.addStretch()
+            layout.addLayout(customer_row)
+
         layout.addLayout(filters)
         layout.addWidget(self.table)
         layout.addLayout(bottom)
@@ -120,7 +140,24 @@ class TransactionWindow(QWidget):
     # ---------- loading / displaying ----------
 
     def load_transactions(self):
-        self.transactions = self.get_transactions()
+        self.load_error = ""
+        try:
+            customer_id = None
+            if self.customer_filter is not None:
+                self.fill_customer_filter()
+                customer_id = self.customer_filter.currentData()
+
+            if customer_id is None:
+                self.transactions = self.get_transactions()
+            else:
+                invoices = self.get_invoices_for_customer(customer_id)
+                if hasattr(invoices, "to_dict"):
+                    invoices = invoices.to_dict(orient="records")
+                self.transactions = invoices
+        except Exception:
+            self.transactions = []
+            self.load_error = "Could not load transactions. Try Refresh again."
+
         self.fill_type_filter()
 
         self.table.setSortingEnabled(False)  # stops rows jumping while filling
@@ -148,6 +185,22 @@ class TransactionWindow(QWidget):
             item = QTableWidgetItem(str(value))
         return item
 
+    def fill_customer_filter(self):
+        selected_id = self.customer_filter.currentData()
+        options = []
+        for customer in self.get_customers():
+            customer_id = customer["customer_id"]
+            label = f"{customer['name']} {customer['surname']} ({customer_id})"
+            options.append((label, customer_id))
+        options.sort(key=lambda option: option[0].casefold())
+
+        with QSignalBlocker(self.customer_filter):
+            self.customer_filter.clear()
+            self.customer_filter.addItem("All customers")
+            for label, customer_id in options:
+                self.customer_filter.addItem(label, customer_id)
+            self.customer_filter.setCurrentIndex(max(0, self.customer_filter.findData(selected_id)))
+
     def fill_type_filter(self):
         """Put every transaction type that appears in the data into the Type dropdown."""
         current = self.type_filter.currentText() or ALL
@@ -172,7 +225,7 @@ class TransactionWindow(QWidget):
         if min_amount == "error" or max_amount == "error":
             self.message_label.setText("Min/max amount must be numbers.")
             return
-        self.message_label.setText("")
+        self.message_label.setText(self.load_error)
 
         card_col = self.column_of("card_id")
         id_col = self.column_of("transaction_id")
@@ -222,6 +275,8 @@ class TransactionWindow(QWidget):
         self.fraud_filter.setCurrentText(ALL)
         self.min_amount.clear()
         self.max_amount.clear()
+        if self.customer_filter is not None:
+            self.customer_filter.setCurrentIndex(0)
         self.apply_filters()
 
 

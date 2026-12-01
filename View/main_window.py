@@ -118,7 +118,11 @@ class MainWindow(QMainWindow):
             return CustomerWindow(client.get_customers, client.update_customer,
                                   client.can_edit_customer)
         if tab_name in ("Transactions", "My Transactions"):
-            return TransactionWindow(client.get_transactions)
+            return TransactionWindow(
+                client.get_transactions,
+                get_customers=client.get_customers,
+                get_invoices_for_customer=getattr(client, "get_invoices_for_customer", None),
+            )
         if tab_name == "Statistics":
             return StatisticsWindow(None, client.get_statistics)
         if tab_name == "Predictions":
