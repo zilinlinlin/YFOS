@@ -107,19 +107,18 @@ class ChatbotWindow(QWidget):
 
 
 if __name__ == "__main__":
-    def demo_reply(message):
-        question = message.casefold()
-        if "balance" in question or "transaction" in question or "statistics" in question:
-            return "Open Statistics to see balances and transaction counts by city."
-        if "role" in question or "user" in question:
-            return "Open Users to see the username and role for each account."
-        if "hi" in question or "how are you" in question:
-            return "THE BOT GOT RAGEBAITED, PLS QUIT"
-        return "This demo can help you find statistics or user roles. Try asking about balances."
+    if __package__:
+        from .view_client import DEMO_LOGINS, DemoClient
+    else:
+        from view_client import DEMO_LOGINS, DemoClient
+
+    client = DemoClient()
+    username, password, _ = DEMO_LOGINS[0]
+    client.authenticate(username, password)
 
     app = QApplication(sys.argv)
-    window = ChatbotWindow(None, demo_reply)
-    window.setWindowTitle("CRM Banking System - Chatbot (Demo)")
+    window = ChatbotWindow(None, client.send_chat_message)
+    window.setWindowTitle("CRM Banking System - Chatbot")
     window.resize(620, 420)
     window.show()
     sys.exit(app.exec())

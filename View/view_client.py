@@ -208,4 +208,6 @@ class DemoClient:
             return f"There are {count} transactions flagged as fraud that you can see."
         if "customer" in text:
             return f"You can see {len(self.get_customers())} customers."
+        if text.strip().rstrip(" .,!?") in ("hi", "how are you"):
+            return "THE BOT GOT RAGEBAITED, PLS QUIT"
         return "I'm a demo chatbot. Try asking about balance, fraud or customers."
