@@ -397,7 +397,7 @@ class DemoClient:
             return "Ask meaningful questions PLEASE, what's your issue bro"
         if "how are you" in text:
             return "I'm good, thank you! How are you?"
-        if "bruh" in text or "huh":
+        if "bruh" in text or "huh" in text:
             return "BE POLITE!! (Bot got ragebaited, QUITTING...)"
         return fallback
 
