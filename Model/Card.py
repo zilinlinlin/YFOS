@@ -1,5 +1,5 @@
 class Card():
-    cards = ["Credit","Debit"]
+    cards = {"Credit","Debit"}
     def __init__(self, card_id, customer_id, card_type):
 
         if (len(card_id)==16 and card_id.isnumeric()):
@@ -38,6 +38,3 @@ class Card():
 
     def print_card(self):
         print(f"{self.customer_id}: {self.card_id}, {self.card_type}")
-
-card = Card("1234567890123456","1001","Credit")
-card.print_card()
