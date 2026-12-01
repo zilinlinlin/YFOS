@@ -1,16 +1,8 @@
 """The one place the View gets its data from.
 
-Every window is given functions from a client object (get_customers,
-update_customer, ...). Right now DemoClient answers them from fake data held
-in memory, so the whole View can be run and shown before the Controller
-is ready.
-
-When Team C has agreed the messages, write a ControllerClient with the SAME
-method names that sends requests through View_API instead, and change one line
-in main_window.py. No window needs to change.
-
-DemoClient also does the role checks below, because there is no Controller yet
-to do them. Those checks belong in the Controller - this is only a stand-in.
+The windows get their callbacks from a client. DemoClient uses in-memory
+sample data. ControllerClient sends requests through View_API so the Model
+can use the signed-in account's permissions.
 
 Role rules (from the spec, Part 3):
     Admin         view everything            edit everything
@@ -20,6 +12,8 @@ Role rules (from the spec, Part 3):
 """
 
 import random
+
+from Model.chatbot import chatbot_reply
 
 TRANSACTION_TYPES = ["Shopping", "Transfer", "Withdrawal", "Deposit"]
 
@@ -139,6 +133,7 @@ class DemoClient:
                                      "customer_id": username}
                 return "Customer"
 
+        self.current_user = None
         return None
 
     def logout(self):
@@ -375,31 +370,18 @@ class DemoClient:
     # ---------- chatbot ----------
 
     def send_chat_message(self, message):
-        """Use demo data after login and the original replies in the preview."""
-        text = message.casefold()
-        if self.current_user is None:
-            if "balance" in text or "transaction" in text or "statistics" in text:
-                return "Open Statistics to see balances and transaction counts by city."
-            if "role" in text or "user" in text:
-                return "Open Users to see the username and role for each account."
-            fallback = "This bot can help you find statistics or user roles. Try asking about balances."
-        else:
-            if "balance" in text:
-                total = sum(self.get_statistics()["balance_per_city"].values())
-                return f"The total balance across the customers you can see is £{total:,.2f}."
-            if "fraud" in text:
-                count = sum(1 for t in self.get_transactions() if t["fraud_flag"])
-                return f"There are {count} transactions flagged as fraud that you can see."
-            if "customer" in text:
-                return f"You can see {len(self.get_customers())} customers."
-            fallback = "I'm a chatbot. Try asking about balance, fraud or customers."
-        if "hi" in text:
-            return "Ask meaningful questions PLEASE, what's your issue bro"
-        if "how are you" in text:
-            return "I'm good, thank you! How are you?"
-        if "bruh" in text or "huh" in text:
-            return "BE POLITE!! (Bot got ragebaited, QUITTING...)"
-        return fallback
+        account = self.current_user or {}
+        return chatbot_reply(
+            message,
+            role=account.get("role"),
+            username=account.get("username"),
+            get_customers=self.get_customers,
+            get_transactions=self.get_transactions,
+            get_invoices_for_customer=self.get_invoices_for_customer,
+            get_statistics=self.get_statistics,
+            list_users=self.list_users,
+            demo_dashboard=True,
+        )
 
 
 # Logins for the real Model's sample data (shown on the login page).
@@ -412,15 +394,12 @@ MODEL_LOGINS = [
 
 
 class ControllerClient:
-    """Same methods as DemoClient, but every call goes through View_API to the
-    Controller and on to the Model. The chatbot still uses DemoClient's replies.
-    """
+    """Send View requests through the Controller to the Model."""
 
     LOGINS = MODEL_LOGINS
 
     def __init__(self, view_api):
         self.api = view_api
-        self._chat = DemoClient()
 
     def _call(self, action, **args):
         reply = self.api.send_request(action, **args)
@@ -476,4 +455,4 @@ class ControllerClient:
         return success, message
 
     def send_chat_message(self, message):
-        return self._chat.send_chat_message(message)
+        return self._call("send_chat_message", message=message)

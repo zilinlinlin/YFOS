@@ -43,6 +43,7 @@ class ChatbotWindow(QWidget):
 
         composer = QHBoxLayout()
         self.message = QLineEdit()
+        self.message.setPlaceholderText("Type help for questions you can ask")
         self.message.returnPressed.connect(self.send)
         label = QLabel("&Message")
         label.setBuddy(self.message)
@@ -107,10 +108,12 @@ class ChatbotWindow(QWidget):
 
 
 if __name__ == "__main__":
-    if __package__:
-        from .view_client import DemoClient
-    else:
-        from view_client import DemoClient
+    if not __package__:
+        from pathlib import Path
+
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+    from View.view_client import DemoClient
 
     client = DemoClient()
 

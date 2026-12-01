@@ -9,6 +9,7 @@ from .Invoice import Invoice
 from .User import User
 from .generator import TRANSACTION_TYPES, random_habit, random_invoice_values
 from .Predictor import Predictor
+from .chatbot import chatbot_reply
 
 
 class Model:
@@ -396,6 +397,18 @@ class Model:
                 "negative_next_month": sum(c["will_be_negative"] for c in customers),
                 "transactions": transactions}
 
+    def send_chat_message(self, message):
+        return chatbot_reply(
+            message,
+            role=self._role(),
+            username=self.current_user.username if self.current_user else None,
+            get_customers=self.customer_records,
+            get_transactions=self.transaction_records,
+            get_invoices_for_customer=self.customer_transaction_records,
+            get_statistics=self.statistics,
+            list_users=self.user_records,
+        )
+
     # ================= request dispatcher (used by Model_API) =================
 
     def handle_request(self, request):
@@ -410,6 +423,7 @@ class Model:
             "list_users": self.user_records,
             "get_statistics": self.statistics,
             "get_predictions": self.predictions,
+            "send_chat_message": self.send_chat_message,
             "apply_monthly_interest": self.apply_monthly_interest,
             "generate_fake_customers": self.generate_fake_customers,
             "generate_fake_transactions": self.generate_fake_transactions,
