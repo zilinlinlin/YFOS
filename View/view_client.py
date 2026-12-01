@@ -23,6 +23,12 @@ import random
 
 TRANSACTION_TYPES = ["Shopping", "Transfer", "Withdrawal", "Deposit"]
 
+FIRST_NAMES = ["Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Jamie", "Avery",
+               "Cameron", "Quinn", "Drew", "Robin", "Skyler", "Reese", "Charlie"]
+SURNAMES = ["Smith", "Jones", "Brown", "Taylor", "Wilson", "Davies", "Evans", "Thomas",
+            "Roberts", "Walker", "Wright", "Thompson", "White", "Hall", "Green"]
+CITIES = ["London", "Manchester", "Birmingham", "Leeds"]
+
 # Demo login details - shown in the login window's demo hint.
 DEMO_LOGINS = [
     ("admin1", "AdminPass123", "Admin"),
@@ -40,42 +46,16 @@ class DemoClient:
     # ---------- fake data (similar to Model.py's sample data) ----------
 
     def _create_demo_data(self):
-        rng = random.Random(42)  # same "random" data every run
-        first_names = ["Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Jamie",
-                       "Avery", "Cameron", "Quinn", "Drew", "Robin", "Skyler", "Reese", "Charlie"]
-        surnames = ["Smith", "Jones", "Brown", "Taylor", "Wilson", "Davies", "Evans",
-                    "Thomas", "Roberts", "Walker", "Wright", "Thompson", "White", "Hall", "Green"]
-        cities = ["London", "Manchester", "Birmingham", "Leeds"]
-
+        self.rng = random.Random(42)  # same "random" data every run
         self.customers = []
         self.cards = []
         self.transactions = []
 
         for i in range(15):
-            customer_id = f"CUST{i + 1:03d}"
-            self.customers.append({
-                "customer_id": customer_id,
-                "name": first_names[i],
-                "surname": surnames[i],
-                "city": cities[i % len(cities)],
-                "email": f"customer{i + 1}@example.com",
-                "phone": f"07{i + 1:09d}",
-                "password": "CustomerPass123",
-            })
-
-            card_id = f"4000{i + 1:012d}"
-            self.cards.append({"card_id": card_id, "customer_id": customer_id, "card_type": "Debit"})
-
-            for j in range(10):
-                amount = round(rng.uniform(5, 500), 2)
-                self.transactions.append({
-                    "transaction_id": f"INV{i + 1:03d}-{j + 1:02d}",
-                    "card_id": card_id,
-                    "amount": amount,
-                    "amount_paid": round(amount * rng.choice([0, 0.5, 1, 1]), 2),
-                    "transaction_type": rng.choice(TRANSACTION_TYPES),
-                    "fraud_flag": rng.random() < 0.05,
-                })
+            customer = self._add_customer(FIRST_NAMES[i], SURNAMES[i], CITIES[i % len(CITIES)])
+            card_id = self._card_of(customer["customer_id"])
+            for _ in range(10):
+                self._add_transaction(card_id)
 
         # Staff users. "city" is for City Directors, "assigned" for Managers.
         # (The Model's User class has neither yet - Team A will need to add them.)
@@ -90,6 +70,58 @@ class DemoClient:
             {"username": "manager3", "password": "ManagerPass789", "role": "Manager",
              "assigned": ["CUST006"]},
         ]
+
+    def _add_customer(self, name, surname, city):
+        """Creates a customer plus their Debit card (spec: every customer has one card)."""
+        number = len(self.customers) + 1
+        customer = {
+            "customer_id": f"CUST{number:03d}",
+            "name": name,
+            "surname": surname,
+            "city": city,
+            "email": f"{name.lower()}.{surname.lower()}{number}@example.com",
+            "phone": f"07{number:09d}",
+            "password": "CustomerPass123",
+        }
+        self.customers.append(customer)
+        self.cards.append({"card_id": f"4000{number:012d}",
+                           "customer_id": customer["customer_id"], "card_type": "Debit"})
+        return customer
+
+    def _add_transaction(self, card_id, transaction_type=None, amount=None, amount_paid=None,
+                         fraud_flag=None):
+        """Adds one invoice. Anything not given is made up at random."""
+        if amount is None:
+            amount = round(self.rng.uniform(5, 500), 2)
+        if amount_paid is None:
+            # Unpaid, half paid, fully paid or overpaid (credit), so that some
+            # customers end up positive and some negative.
+            amount_paid = round(amount * self.rng.choice([0, 0.5, 1, 1, 1.5, 2]), 2)
+        transaction = {
+            "transaction_id": f"INV{len(self.transactions) + 1:05d}",
+            "card_id": card_id,
+            "amount": amount,
+            "amount_paid": amount_paid,
+            "transaction_type": transaction_type or self.rng.choice(TRANSACTION_TYPES),
+            "fraud_flag": self.rng.random() < 0.05 if fraud_flag is None else fraud_flag,
+        }
+        self.transactions.append(transaction)
+        return transaction
+
+    def _card_of(self, customer_id):
+        for card in self.cards:
+            if card["customer_id"] == customer_id:
+                return card["card_id"]
+        return None
+
+    def _balance_of(self, customer_id):
+        """Balance = amount paid - amount owed, over all the customer's transactions."""
+        card_id = self._card_of(customer_id)
+        return round(sum(t["amount_paid"] - t["amount"]
+                         for t in self.transactions if t["card_id"] == card_id), 2)
+
+    def _is_admin(self):
+        return self.current_user is not None and self.current_user["role"] == "Admin"
 
     # ---------- login ----------
 
@@ -137,7 +169,13 @@ class DemoClient:
     # ---------- customers ----------
 
     def get_customers(self):
-        return [dict(c) for c in self.customers if self._can_view_customer(c)]
+        visible = []
+        for customer in self.customers:
+            if self._can_view_customer(customer):
+                row = dict(customer)
+                row["balance"] = self._balance_of(customer["customer_id"])
+                visible.append(row)
+        return visible
 
     def update_customer(self, customer_id, new_details):
         for customer in self.customers:
@@ -194,6 +232,68 @@ class DemoClient:
         if self.current_user is None or self.current_user["role"] != "Admin":
             return []
         return [{"username": u["username"], "role": u["role"]} for u in self.users]
+
+    # ---------- admin tools (Admin only) ----------
+
+    def apply_monthly_interest(self, rate_percent):
+        """Spec Part 6: find every customer with a negative balance and add interest.
+
+        Interest is added as an "Interest" invoice (charged, nothing paid), so the
+        balance drops by that much: -100 at 36% -> -136.
+        Returns (success, message, changes), where changes is a list of dicts:
+        customer_id, name, old_balance, interest, new_balance.
+        """
+        if not self._is_admin():
+            return False, "Only an Admin can apply interest.", []
+        if rate_percent <= 0:
+            return False, "The interest rate must be more than 0%.", []
+
+        changes = []
+        for customer in self.customers:
+            old_balance = self._balance_of(customer["customer_id"])
+            if old_balance >= 0:
+                continue
+            interest = round(-old_balance * rate_percent / 100, 2)
+            self._add_transaction(self._card_of(customer["customer_id"]),
+                                  transaction_type="Interest", amount=interest,
+                                  amount_paid=0, fraud_flag=False)
+            changes.append({
+                "customer_id": customer["customer_id"],
+                "name": f"{customer['name']} {customer['surname']}",
+                "old_balance": old_balance,
+                "interest": interest,
+                "new_balance": self._balance_of(customer["customer_id"]),
+            })
+
+        if not changes:
+            return True, "No customers have a negative balance - nothing to do.", []
+        return True, f"Applied {rate_percent:g}% interest to {len(changes)} customers.", changes
+
+    def generate_fake_customers(self, count, transactions_each):
+        """Spec Part 8: random customers (name, city, email, phone), each with a card."""
+        if not self._is_admin():
+            return False, "Only an Admin can generate fake data."
+        if count < 1:
+            return False, "Choose at least 1 customer."
+        for _ in range(count):
+            customer = self._add_customer(self.rng.choice(FIRST_NAMES),
+                                          self.rng.choice(SURNAMES),
+                                          self.rng.choice(CITIES))
+            card_id = self._card_of(customer["customer_id"])
+            for _ in range(transactions_each):
+                self._add_transaction(card_id)
+        return True, (f"Added {count} customers with {transactions_each} "
+                      f"transactions each.")
+
+    def generate_fake_transactions(self, count):
+        """Spec Part 8: random transactions on existing cards."""
+        if not self._is_admin():
+            return False, "Only an Admin can generate fake data."
+        if count < 1:
+            return False, "Choose at least 1 transaction."
+        for _ in range(count):
+            self._add_transaction(self.rng.choice(self.cards)["card_id"])
+        return True, f"Added {count} transactions to existing cards."
 
     # ---------- chatbot ----------
 

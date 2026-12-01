@@ -14,6 +14,7 @@ COLUMNS = [
     ("city", "City"),
     ("email", "Email"),
     ("phone", "Phone"),
+    ("balance", "Balance"),
 ]
 
 # Fields the user is allowed to change. customer_id is NOT here - it never changes.
@@ -25,6 +26,23 @@ EDITABLE_FIELDS = [
     ("phone", "Phone:"),
     ("password", "Password:"),
 ]
+
+
+class BalanceItem(QTableWidgetItem):
+    """Shows a balance as money but sorts it as a number (-£50 before £20)."""
+
+    def __init__(self, value):
+        sign = "-" if value < 0 else ""
+        super().__init__(f"{sign}£{abs(value):,.2f}")
+        self.value = value
+        self.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        if value < 0:
+            self.setForeground(Qt.GlobalColor.red)
+
+    def __lt__(self, other):
+        if isinstance(other, BalanceItem):
+            return self.value < other.value
+        return super().__lt__(other)
 
 
 class CustomerWindow(QWidget):
@@ -120,7 +138,11 @@ class CustomerWindow(QWidget):
         self.table.setRowCount(len(self.customers))
         for row, customer in enumerate(self.customers):
             for col, (key, _) in enumerate(COLUMNS):
-                item = QTableWidgetItem(str(customer.get(key, "")))
+                value = customer.get(key, "")
+                if key == "balance" and value != "":
+                    item = BalanceItem(float(value))
+                else:
+                    item = QTableWidgetItem(str(value))
                 # remember which customer this row is, even after sorting
                 item.setData(Qt.ItemDataRole.UserRole, customer["customer_id"])
                 self.table.setItem(row, col, item)
