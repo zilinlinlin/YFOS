@@ -394,6 +394,6 @@ class DemoClient:
                 return f"You can see {len(self.get_customers())} customers."
             fallback = "I'm a chatbot. Try asking about balance, fraud or customers."
 
-        if "hi" in text or "how are you" in text:
-            return "THE BOT GOT RAGEBAITED, PLS QUIT"
+        if "hi" in text:
+            return "Ask meaningful questions PLEASE"
         return fallback
