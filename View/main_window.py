@@ -24,13 +24,15 @@ from View.statistics_window import StatisticsWindow
 from View.user_window import UserWindow
 from View.chatbot_window import ChatbotWindow
 from View.admin_window import AdminWindow
+from View.predictions_window import PredictionsWindow
 from View.view_client import DemoClient, DEMO_LOGINS
 
 # Which tabs each role sees (spec Part 3: "different menus shown for each role")
 TABS_FOR_ROLE = {
-    "Admin":        ["Customers", "Transactions", "Statistics", "Users", "Admin Tools", "Chatbot"],
-    "CityDirector": ["Customers", "Transactions", "Statistics", "Chatbot"],
-    "Manager":      ["Customers", "Transactions", "Statistics", "Chatbot"],
+    "Admin":        ["Customers", "Transactions", "Statistics", "Predictions", "Users",
+                     "Admin Tools", "Chatbot"],
+    "CityDirector": ["Customers", "Transactions", "Statistics", "Predictions", "Chatbot"],
+    "Manager":      ["Customers", "Transactions", "Statistics", "Predictions", "Chatbot"],
     "Customer":     ["My Details", "My Transactions", "Chatbot"],
 }
 
@@ -123,6 +125,8 @@ class MainWindow(QMainWindow):
             )
         if tab_name == "Statistics":
             return StatisticsWindow(None, client.get_statistics)
+        if tab_name == "Predictions":
+            return PredictionsWindow(client.get_predictions)
         if tab_name == "Users":
             return UserWindow(None, client.list_users)
         if tab_name == "Chatbot":

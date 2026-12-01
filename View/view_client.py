@@ -302,6 +302,76 @@ class DemoClient:
             self._add_transaction(self.rng.choice(self.cards)["card_id"])
         return True, f"Added {count} transactions to existing cards."
 
+    # ---------- predictions (AI section) ----------
+
+    def get_predictions(self):
+        """The three AI predictions from the spec, over the data this user may see.
+
+        PLACEHOLDER: these use simple rules, not machine learning. The Model team
+        should replace them with trained models (e.g. scikit-learn Logistic
+        Regression / Random Forest) that return the same dict shape:
+
+          "method":               text describing how the predictions were made
+          "customers":            list of dicts - customer_id, name, city, balance,
+                                  predicted_balance, will_be_negative (True/False)
+          "negative_next_month":  how many customers are predicted negative
+          "transactions":         list of dicts - transaction_id, card_id, amount,
+                                  transaction_type, fraud_flag,
+                                  fraud_probability (0-100)
+        """
+        customers = []
+        for customer in self.get_customers():
+            card_id = self._card_of(customer["customer_id"])
+            history = [t for t in self.transactions
+                       if t["card_id"] == card_id and t["transaction_type"] != "Interest"]
+            # Prediction 1: carry on at the average rate of the past ~10 transactions
+            # (the spec has about 10 invoices per customer per month)
+            average_net = (sum(t["amount_paid"] - t["amount"] for t in history) / len(history)
+                           if history else 0)
+            predicted = round(customer["balance"] + average_net * 10, 2)
+            customers.append({
+                "customer_id": customer["customer_id"],
+                "name": f"{customer['name']} {customer['surname']}",
+                "city": customer["city"],
+                "balance": customer["balance"],
+                "predicted_balance": predicted,
+                "will_be_negative": predicted < 0,
+            })
+
+        transactions = []
+        for t in self.get_transactions():
+            transactions.append({
+                "transaction_id": t["transaction_id"],
+                "card_id": t["card_id"],
+                "amount": t["amount"],
+                "transaction_type": t["transaction_type"],
+                "fraud_flag": t["fraud_flag"],
+                "fraud_probability": self._fraud_probability(t),
+            })
+
+        return {
+            "method": "Demo rules (placeholder until the Model team adds trained models)",
+            "customers": customers,
+            # Prediction 2
+            "negative_next_month": sum(1 for c in customers if c["will_be_negative"]),
+            "transactions": transactions,
+        }
+
+    @staticmethod
+    def _fraud_probability(t):
+        """Prediction 3 (placeholder): rough 0-100% fraud risk for one invoice."""
+        if t["fraud_flag"]:
+            return 95.0
+        if t["transaction_type"] == "Interest":
+            return 0.0
+        risk = 3.0
+        risk += min(t["amount"] / 500, 1) * 30           # bigger amounts are riskier
+        if t["amount_paid"] == 0:
+            risk += 20                                   # nothing paid back
+        if t["transaction_type"] in ("Transfer", "Withdrawal"):
+            risk += 15                                   # money leaving the account
+        return round(min(risk, 99.0), 1)
+
     # ---------- chatbot ----------
 
     def send_chat_message(self, message):
