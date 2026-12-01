@@ -1,13 +1,13 @@
 import socket
 import threading
 
-from Controller.constants import HOST, PORT_MODEL
+from Controller.constants import SERVER_HOST, PORT_MODEL
 
 class Model_API:
     def __init__(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-        self.sock.connect((HOST, PORT_MODEL))
+        self.sock.connect((SERVER_HOST, PORT_MODEL))
 
         self.running = True
 
