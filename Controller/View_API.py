@@ -1,4 +1,5 @@
 import socket
+import threading
 
 from Controller.constants import HOST, PORT_VIEW
 
@@ -6,39 +7,56 @@ class View_API:
     def __init__(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-        self.sock.settimeout(5)
         self.sock.connect((HOST, PORT_VIEW))
+
+        self.running = True
+
+        # Start listening thread
+        self.listen_thread = threading.Thread(target=self.listen,daemon=True)
+
+        self.listen_thread.start()
 
     def send_request(self, request):
         try:
-            # Send request
-            self.sock.sendall((request + "\n").encode())
-
-            # Receive response until newline
-            response = bytearray()
-
-            while True:
-                data = self.sock.recv(1024)
-
-                if not data:
-                    raise ConnectionError(
-                        "Controller disconnected"
-                    )
-
-                response.extend(data)
-
-                if b"\n" in response:
-                    break
-
-            return response.split(b"\n", 1)[0].decode()
-
-        except socket.timeout:
-            raise TimeoutError("Request timed out")
+            self.sock.sendall(request.encode())
 
         except OSError as e:
-            raise ConnectionError(
-                f"Socket communication failed: {e}"
-            ) from e
+            print(f"Error sending request: {e}")
+
+    def listen(self):
+        while self.running:
+            try:
+                data = self.sock.recv(4096)
+
+                if not data:
+                    print("Controller disconnected")
+                    break
+
+                response = data.decode()
+
+                # Handle incoming response
+                self.handle_response(response)
+
+            except OSError as e:
+                if self.running:
+                    print(f"Error receiving data: {e}")
+                break
+
+        self.running = False
+
+    def handle_response(self, response):
+        print(f"Received: {response}")
+
+        # Process response here
 
     def close(self):
+        self.running = False
+
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
         self.sock.close()
+
+        self.listen_thread.join(timeout=1)
