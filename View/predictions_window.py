@@ -6,6 +6,9 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 import sys
 
+# Fraud probability (%) treated as high risk: shown by default and coloured red
+HIGH_RISK = 20
+
 
 def money(value):
     sign = "-" if value < 0 else ""
@@ -59,6 +62,7 @@ class PredictionsWindow(QWidget):
         # --- top bar ---
         self.method_label = QLabel("")
         self.method_label.setStyleSheet("color: grey;")
+        self.method_label.setWordWrap(True)
         refresh_button = QPushButton("Refresh")
         refresh_button.clicked.connect(self.refresh)
 
@@ -87,7 +91,7 @@ class PredictionsWindow(QWidget):
         self.min_risk = QSpinBox()
         self.min_risk.setRange(0, 100)
         self.min_risk.setSuffix(" %")
-        self.min_risk.setValue(50)
+        self.min_risk.setValue(HIGH_RISK)  # fraud is rare, so 20%+ is high
         self.min_risk.valueChanged.connect(self.filter_transactions)
         self.fraud_count_label = QLabel("")
 
@@ -169,7 +173,7 @@ class PredictionsWindow(QWidget):
         for row, t in enumerate(transactions):
             probability = t["fraud_probability"]
             risk = SortItem(f"{probability:.1f}%", probability)
-            if probability >= 50:
+            if probability >= HIGH_RISK:
                 risk.setForeground(Qt.GlobalColor.red)
             cells = [
                 QTableWidgetItem(str(t["transaction_id"])),

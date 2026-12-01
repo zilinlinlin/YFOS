@@ -7,6 +7,8 @@ from .Card import Card
 from .Customer import Customer
 from .Invoice import Invoice
 from .User import User
+from .generator import TRANSACTION_TYPES, random_habit, random_invoice_values
+from .Predictor import Predictor
 
 
 class Model:
@@ -33,7 +35,7 @@ class Model:
     ]
     USER_COLUMNS = ["username", "password", "role"]
 
-    TRANSACTION_TYPES = ["Shopping", "Transfer", "Withdrawal", "Deposit"]
+    TRANSACTION_TYPES = TRANSACTION_TYPES
     FIRST_NAMES = ["Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Jamie",
                    "Avery", "Cameron", "Quinn", "Drew", "Robin", "Skyler", "Reese", "Charlie"]
     SURNAMES = ["Smith", "Jones", "Brown", "Taylor", "Wilson", "Davies", "Evans",
@@ -47,6 +49,8 @@ class Model:
         self._users = []
         self.current_user = None  # the User (or customer login) making requests
         self.rng = random.Random(42)
+        self._habits = {}  # card_id -> payment habit (see generator.py)
+        self._predictor = Predictor()
 
         if create_sample_data:
             self._create_sample_data()
@@ -85,16 +89,17 @@ class Model:
     def _add_invoice(self, card_id, transaction_type=None, amount=None, amount_paid=None,
                      fraud_flag=None):
         """Adds one invoice; anything not given is random."""
-        if amount is None:
-            amount = round(self.rng.uniform(5, 500), 2)
-        if amount_paid is None:
-            # unpaid, half paid, paid or overpaid -> a mix of +/- balances
-            amount_paid = round(amount * self.rng.choice([0, 0.5, 1, 1, 1.5, 2]), 2)
-        if fraud_flag is None:
-            fraud_flag = self.rng.random() < 0.05
-        invoice = Invoice(f"INV{len(self._invoices) + 1:05d}", card_id, amount, amount_paid,
-                          transaction_type or self.rng.choice(self.TRANSACTION_TYPES),
-                          fraud_flag)
+        values = random_invoice_values(self.rng, self._habits.get(card_id, "average"),
+                                       transaction_type)
+        if amount is not None:
+            values["amount"] = amount
+        if amount_paid is not None:
+            values["amount_paid"] = amount_paid
+        if fraud_flag is not None:
+            values["fraud_flag"] = fraud_flag
+        invoice = Invoice(f"INV{len(self._invoices) + 1:05d}", card_id, values["amount"],
+                          values["amount_paid"], values["transaction_type"],
+                          values["fraud_flag"])
         self._invoices.append(invoice)
         return invoice
 
@@ -121,6 +126,7 @@ class Model:
             card_id = self._generate_card_id()
 
         self._cards.append(Card(card_id, customer_id, card_type))
+        self._habits[card_id] = random_habit(self.rng)  # how this card's owner pays
         return card_id
 
     # ================= plain-dict helpers =================
@@ -357,43 +363,38 @@ class Model:
         return [True, f"Added {count} transactions to existing cards."]
 
     def predictions(self):
-        """Placeholder rules - replace with trained models (same output shape)."""
-        customers = []
-        for customer in self._visible_customers():
-            history = [i for i in self._invoices_of(customer.customer_id)
+        """The spec's 3 AI predictions, made by the trained models in Predictor.py."""
+        if not self._predictor.trained:
+            self._predictor.train()
+        visible = self._visible_customers()
+        rows = []
+        for customer in visible:
+            history = [self._invoice_dict(i) for i in self._invoices_of(customer.customer_id)
                        if i.transaction_type != "Interest"]
-            average = (sum(i.amount_paid - i.amount for i in history) / len(history)
-                       if history else 0)
-            balance = self.balance_of(customer.customer_id)
-            predicted = round(balance + average * 10, 2)
+            rows.append((self.balance_of(customer.customer_id), history))
+        results = self._predictor.predict_customers(rows)
+
+        customers = []
+        for customer, (balance, _), (will_be_negative, predicted) in zip(visible, rows, results):
             customers.append({"customer_id": customer.customer_id,
                               "name": f"{customer.name} {customer.surname}",
                               "city": customer.city, "balance": balance,
                               "predicted_balance": predicted,
-                              "will_be_negative": predicted < 0})
-        transactions = []
-        for invoice in self._visible_invoices():
-            row = self._invoice_dict(invoice)
-            del row["amount_paid"]
-            row["fraud_probability"] = self._fraud_probability(invoice)
-            transactions.append(row)
-        return {"method": "Rules in Model.predictions() (placeholder for trained models)",
+                              "will_be_negative": will_be_negative})
+
+        transactions = [self._invoice_dict(i) for i in self._visible_invoices()]
+        to_score = [t for t in transactions if t["transaction_type"] != "Interest"]
+        scores = iter(self._predictor.fraud_probabilities(to_score))
+        for t in transactions:
+            # Interest is charged by the bank itself, so it can't be fraud
+            t["fraud_probability"] = (0.0 if t["transaction_type"] == "Interest"
+                                      else next(scores))
+            del t["amount_paid"]
+
+        return {"method": self._predictor.summary,
                 "customers": customers,
                 "negative_next_month": sum(c["will_be_negative"] for c in customers),
                 "transactions": transactions}
-
-    @staticmethod
-    def _fraud_probability(invoice):
-        if invoice.fraud_flag:
-            return 95.0
-        if invoice.transaction_type == "Interest":
-            return 0.0
-        risk = 3.0 + min(invoice.amount / 500, 1) * 30
-        if invoice.amount_paid == 0:
-            risk += 20
-        if invoice.transaction_type in ("Transfer", "Withdrawal"):
-            risk += 15
-        return round(min(risk, 99.0), 1)
 
     # ================= request dispatcher (used by Model_API) =================
 
