@@ -1,5 +1,8 @@
+import sys
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
+    QApplication,
     QAbstractItemView,
     QGroupBox,
     QHeaderView,
@@ -106,3 +109,24 @@ class StatisticsWindow(QWidget):
                     table.setItem(row_index, column_index, item)
 
         self.status.setText("" if city_rows or type_rows else "No statistics available.")
+
+
+if __name__ == "__main__":
+    def demo_statistics():
+        return {
+            "transactions_per_city": {"London": 120, "Manchester": 95, "Birmingham": 73},
+            "balance_per_city": {"London": 15000, "Manchester": 12000, "Birmingham": -73},
+            "transactions_by_type": {
+                "Shopping": 110,
+                "Transfer": 78,
+                "Withdrawal": 52,
+                "Deposit": 48,
+            },
+        }
+
+    app = QApplication(sys.argv)
+    window = StatisticsWindow(None, demo_statistics)
+    window.setWindowTitle("CRM Banking System - Statistics")
+    window.resize(800, 420)
+    window.show()
+    sys.exit(app.exec())
