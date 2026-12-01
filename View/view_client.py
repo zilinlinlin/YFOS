@@ -200,6 +200,13 @@ class DemoClient:
                          if card["customer_id"] in visible_ids}
         return [dict(t) for t in self.transactions if t["card_id"] in visible_cards]
 
+    def get_invoices_for_customer(self, customer_id):
+        """Return invoices for the customer's cards that the signed-in user can see."""
+        if self.current_user is None:
+            return []
+        card_ids = {card["card_id"] for card in self.cards if card["customer_id"] == customer_id}
+        return [invoice for invoice in self.get_transactions() if invoice["card_id"] in card_ids]
+
     # ---------- statistics ----------
 
     def get_statistics(self):
@@ -308,6 +315,6 @@ class DemoClient:
             return f"There are {count} transactions flagged as fraud that you can see."
         if "customer" in text:
             return f"You can see {len(self.get_customers())} customers."
-        if text.strip().rstrip(" .,!?") in ("hi", "how are you"):
+        if "hi" in text or "how are you" in text:
             return "THE BOT GOT RAGEBAITED, PLS QUIT"
         return "I'm a demo chatbot. Try asking about balance, fraud or customers."
